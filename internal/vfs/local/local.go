@@ -65,6 +65,15 @@ func (f *FS) Rename(oldname, newname string) error {
 	return os.Rename(f.resolve(oldname), f.resolve(newname))
 }
 
+// Replace is a plain rename, which overwrites files on every platform.
+func (f *FS) Replace(oldname, newname string) error {
+	return f.Rename(oldname, newname)
+}
+
+func (f *FS) RealPath(name string) (string, error) {
+	return filepath.EvalSymlinks(f.resolve(name))
+}
+
 func (f *FS) Chmod(name string, mode fs.FileMode) error {
 	return os.Chmod(f.resolve(name), mode)
 }
@@ -79,8 +88,10 @@ func (f *FS) ReadLink(name string) (string, error) {
 
 // Verify interface compliance at compile time.
 var (
-	_ vfs.WritableFS = (*FS)(nil)
-	_ vfs.Chmoder    = (*FS)(nil)
-	_ vfs.Lstater    = (*FS)(nil)
-	_ vfs.LinkReader = (*FS)(nil)
+	_ vfs.WritableFS   = (*FS)(nil)
+	_ vfs.Replacer     = (*FS)(nil)
+	_ vfs.PathResolver = (*FS)(nil)
+	_ vfs.Chmoder      = (*FS)(nil)
+	_ vfs.Lstater      = (*FS)(nil)
+	_ vfs.LinkReader   = (*FS)(nil)
 )

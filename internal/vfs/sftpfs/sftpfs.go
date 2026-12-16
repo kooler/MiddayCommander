@@ -155,6 +155,19 @@ func (f *FS) Rename(oldname, newname string) error {
 	return f.client.Rename(clean(oldname), clean(newname))
 }
 
+// Replace needs an OpenSSH extension: SFTP's own rename may refuse to
+// overwrite.
+func (f *FS) Replace(oldname, newname string) error {
+	if _, ok := f.client.HasExtension("posix-rename@openssh.com"); !ok {
+		return errors.ErrUnsupported
+	}
+	return f.client.PosixRename(clean(oldname), clean(newname))
+}
+
+func (f *FS) RealPath(name string) (string, error) {
+	return f.client.RealPath(clean(name))
+}
+
 func (f *FS) Chmod(name string, mode fs.FileMode) error {
 	return f.client.Chmod(clean(name), mode.Perm())
 }
@@ -170,8 +183,10 @@ func (f *FS) Home() string {
 
 // Verify interface compliance at compile time.
 var (
-	_ vfs.WritableFS = (*FS)(nil)
-	_ vfs.Chmoder    = (*FS)(nil)
-	_ vfs.Lstater    = (*FS)(nil)
-	_ vfs.LinkReader = (*FS)(nil)
+	_ vfs.WritableFS   = (*FS)(nil)
+	_ vfs.Replacer     = (*FS)(nil)
+	_ vfs.PathResolver = (*FS)(nil)
+	_ vfs.Chmoder      = (*FS)(nil)
+	_ vfs.Lstater      = (*FS)(nil)
+	_ vfs.LinkReader   = (*FS)(nil)
 )

@@ -476,3 +476,47 @@ func TestUploadOfTruncatedSourceFails(t *testing.T) {
 		t.Errorf("a failed upload left %d entries on the server", len(entries))
 	}
 }
+
+func TestCopyOverExistingFileOnServer(t *testing.T) {
+	isolate(t)
+	srv := testserver.Start(t)
+	if err := os.WriteFile(srv.Path("f.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, conn := connect(t, srv)
+
+	src := filepath.Join(t.TempDir(), "f.txt")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := actions.Copy(context.Background(),
+		[]vfs.FileRef{localRef(src)}, remoteRef(conn, srv.Root), nil); err != nil {
+		t.Fatalf("copy: %v", err)
+	}
+
+	if got, _ := os.ReadFile(srv.Path("f.txt")); string(got) != "new" {
+		t.Errorf("want the file replaced, got %q", got)
+	}
+	if entries, _ := os.ReadDir(srv.Root); len(entries) != 1 {
+		t.Errorf("want only the copied file on the server, got %v", entries)
+	}
+}
+
+func TestCopyDirIntoItselfOnServerIsRefused(t *testing.T) {
+	isolate(t)
+	srv := testserver.Start(t)
+	if err := os.MkdirAll(srv.Path("a/b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, conn := connect(t, srv)
+
+	err := actions.Copy(context.Background(),
+		[]vfs.FileRef{remoteRef(conn, path.Join(srv.Root, "a"))},
+		remoteRef(conn, path.Join(srv.Root, "a/b")), nil)
+	if err == nil {
+		t.Fatal("want copying a directory into itself refused")
+	}
+	if entries, _ := os.ReadDir(srv.Path("a/b")); len(entries) != 0 {
+		t.Errorf("want nothing written, got %v", entries)
+	}
+}

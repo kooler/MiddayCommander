@@ -42,6 +42,9 @@ func Copy(ctx context.Context, sources []vfs.FileRef, destDir vfs.FileRef, progr
 		dst := destDir.Join(src.Base())
 
 		if info.IsDir() {
+			if err := checkNotInside(src, dst); err != nil {
+				return err
+			}
 			if err := copyDir(ctx, src, dst, &p, progressFn); err != nil {
 				return err
 			}
@@ -75,9 +78,21 @@ func CopyAs(ctx context.Context, source, destPath vfs.FileRef, progressFn func(P
 	}
 
 	if info.IsDir() {
+		if err := checkNotInside(source, destPath); err != nil {
+			return err
+		}
 		return copyDir(ctx, source, destPath, &p, progressFn)
 	}
 	return copyFile(ctx, source, destPath, info, &p, progressFn)
+}
+
+// checkNotInside refuses to copy a directory to itself or somewhere beneath
+// it, where the copy would keep finding its own output.
+func checkNotInside(src, dst vfs.FileRef) error {
+	if vfs.Inside(src, dst) {
+		return fmt.Errorf("cannot copy %s into itself: %s", src.Path, dst.Path)
+	}
+	return nil
 }
 
 // statRef does not follow a final symlink, so a link is copied as the file it
@@ -107,8 +122,8 @@ func applyMode(w vfs.WritableFS, ref vfs.FileRef, mode fs.FileMode) {
 }
 
 func copyFile(ctx context.Context, src, dst vfs.FileRef, info fs.FileInfo, p *Progress, progressFn func(Progress)) error {
-	// Finalising removes the destination before the rename, so a source that
-	// is also the destination would be deleted by its own copy.
+	// Copying a file onto itself has nothing to do, and would lose whatever
+	// the copy does not carry over.
 	if vfs.SamePath(src, dst) {
 		return fmt.Errorf("source and destination are the same: %s", src.Path)
 	}
@@ -197,9 +212,7 @@ func copyFile(ctx context.Context, src, dst vfs.FileRef, info fs.FileInfo, p *Pr
 	}
 	closed = true
 
-	// SFTP servers reject a rename over an existing path, unlike POSIX.
-	_ = w.Remove(dst.Path)
-	if err := w.Rename(partPath, dst.Path); err != nil {
+	if err := ReplaceFile(w, partPath, dst.Path); err != nil {
 		return fmt.Errorf("finalise %s: %w", dst.Path, err)
 	}
 	completed = true

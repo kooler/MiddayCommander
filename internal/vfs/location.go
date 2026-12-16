@@ -1,6 +1,7 @@
 package vfs
 
 import (
+	"os"
 	"path"
 	"path/filepath"
 )
@@ -133,6 +134,61 @@ func SamePath(a, b FileRef) bool {
 		return filepath.Clean(aa) == filepath.Clean(bb)
 	}
 	return path.Clean(a.Path) == path.Clean(b.Path)
+}
+
+// Inside reports whether p is dir or lies beneath it, following symlinks. p
+// need not exist yet.
+func Inside(dir, p FileRef) bool {
+	if !SameFS(dir, p) {
+		return false
+	}
+
+	// Only what exists can be resolved. Whatever is missing will be created
+	// below the nearest parent that does exist.
+	for {
+		if _, err := p.FS.Stat(p.Path); err == nil || IsRootPath(p.Kind, p.Path) {
+			break
+		}
+		parent := p.Parent()
+		if parent.Path == p.Path {
+			break
+		}
+		p = parent
+	}
+
+	dir, p = realRef(dir), realRef(p)
+	for {
+		if SamePath(dir, p) || sameLocalDir(dir, p) {
+			return true
+		}
+		parent := p.Parent()
+		if parent.Path == p.Path {
+			return false
+		}
+		p = parent
+	}
+}
+
+// realRef follows symlinks where the backend can, and otherwise leaves the
+// path as it is.
+func realRef(r FileRef) FileRef {
+	if pr, ok := r.FS.(PathResolver); ok {
+		if resolved, err := pr.RealPath(r.Path); err == nil {
+			return r.WithPath(resolved)
+		}
+	}
+	return r
+}
+
+// sameLocalDir catches one directory spelled two ways, as on a disk that
+// ignores case.
+func sameLocalDir(a, b FileRef) bool {
+	if !a.IsLocal() || !b.IsLocal() {
+		return false
+	}
+	ai, aerr := a.FS.Stat(a.Path)
+	bi, berr := b.FS.Stat(b.Path)
+	return aerr == nil && berr == nil && os.SameFile(ai, bi)
 }
 
 // Location is a directory a panel can browse.

@@ -184,9 +184,7 @@ func uploadStaged(staged stagedFile) error {
 		return fmt.Errorf("upload %s: %w", staged.ref.Path, err)
 	}
 
-	// SFTP servers reject a rename over an existing path, unlike POSIX.
-	_ = w.Remove(staged.ref.Path)
-	if err := w.Rename(partPath, staged.ref.Path); err != nil {
+	if err := actions.ReplaceFile(w, partPath, staged.ref.Path); err != nil {
 		_ = w.Remove(partPath)
 		return fmt.Errorf("finalise %s: %w", staged.ref.Path, err)
 	}

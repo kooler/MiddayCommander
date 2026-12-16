@@ -37,6 +37,18 @@ type Chmoder interface {
 	Chmod(name string, mode fs.FileMode) error
 }
 
+// Replacer renames a file over an existing one in a single step, so a failure
+// leaves the existing file alone. It returns errors.ErrUnsupported when the
+// backend turns out not to offer that.
+type Replacer interface {
+	Replace(oldname, newname string) error
+}
+
+// PathResolver returns the absolute path with symlinks followed.
+type PathResolver interface {
+	RealPath(name string) (string, error)
+}
+
 // Lstater stats a symlink without following it.
 type Lstater interface {
 	Lstat(name string) (fs.FileInfo, error)
