@@ -150,32 +150,45 @@ func copyFile(ctx context.Context, src, dst vfs.FileRef, info fs.FileInfo, p *Pr
 		}
 	}()
 
-	buf := make([]byte, copyChunk)
-	lastReport := time.Now()
+	var reader io.Reader = srcFile
+	if wt, ok := srcFile.(io.WriterTo); ok && src.Kind == vfs.KindSSH {
+		ahead, stop := readAhead(wt)
+		defer stop()
+		reader = ahead
+	}
 
-	for {
-		if err := ctx.Err(); err != nil {
+	lastReport := time.Now()
+	pr := &progressReader{ctx: ctx, r: reader, onRead: func(n int) {
+		p.FileDoneBytes += int64(n)
+		p.DoneBytes += int64(n)
+		if progressFn != nil && time.Since(lastReport) >= progressInterval {
+			progressFn(*p)
+			lastReport = time.Now()
+		}
+	}}
+
+	var cerr error
+	if cw, ok := dstFile.(concurrentWriter); ok {
+		// SFTP: keep many write requests in flight instead of waiting for
+		// each reply. Gaps left by a failed write don't matter, since the
+		// part file is removed.
+		_, cerr = cw.ReadFromWithConcurrency(pr, 0)
+	} else {
+		_, cerr = io.CopyBuffer(writerOnly{dstFile}, pr, make([]byte, copyChunk))
+	}
+	// The SFTP writer takes io.ErrUnexpectedEOF for a normal end of file, which
+	// would pass off a truncated source as a complete copy.
+	if cerr == nil {
+		cerr = pr.err
+	}
+	if cerr != nil {
+		if ctx.Err() != nil {
 			return ErrCancelled
 		}
-
-		n, rerr := srcFile.Read(buf)
-		if n > 0 {
-			if _, werr := dstFile.Write(buf[:n]); werr != nil {
-				return fmt.Errorf("write %s: %w", dst.Path, werr)
-			}
-			p.FileDoneBytes += int64(n)
-			p.DoneBytes += int64(n)
-			if progressFn != nil && time.Since(lastReport) >= progressInterval {
-				progressFn(*p)
-				lastReport = time.Now()
-			}
+		if pr.err != nil {
+			return fmt.Errorf("read %s: %w", src.Path, pr.err)
 		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			return fmt.Errorf("read %s: %w", src.Path, rerr)
-		}
+		return fmt.Errorf("write %s: %w", dst.Path, cerr)
 	}
 
 	// Over SFTP the write only completes when the handle closes.
@@ -198,6 +211,55 @@ func copyFile(ctx context.Context, src, dst vfs.FileRef, info fs.FileInfo, p *Pr
 	}
 
 	return nil
+}
+
+// concurrentWriter is implemented by *sftp.File. Concurrency below one means
+// the client's maximum.
+type concurrentWriter interface {
+	ReadFromWithConcurrency(r io.Reader, concurrency int) (int64, error)
+}
+
+// readAhead streams an SFTP file through its WriteTo, which keeps many read
+// requests in flight instead of waiting for each batch. stop ends the stream
+// and must run before the file is closed.
+func readAhead(src io.WriterTo) (r io.Reader, stop func()) {
+	pr, pw := io.Pipe()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, err := src.WriteTo(pw)
+		_ = pw.CloseWithError(err)
+	}()
+	return pr, func() {
+		_ = pr.Close()
+		<-done
+	}
+}
+
+// writerOnly hides ReadFrom so io.CopyBuffer uses our chunk size.
+type writerOnly struct{ io.Writer }
+
+// progressReader reports bytes read, stops on cancel, and remembers read
+// errors so they can be told apart from write errors.
+type progressReader struct {
+	ctx    context.Context
+	r      io.Reader
+	onRead func(n int)
+	err    error
+}
+
+func (pr *progressReader) Read(b []byte) (int, error) {
+	if err := pr.ctx.Err(); err != nil {
+		return 0, ErrCancelled
+	}
+	n, err := pr.r.Read(b)
+	if n > 0 {
+		pr.onRead(n)
+	}
+	if err != nil && err != io.EOF {
+		pr.err = err
+	}
+	return n, err
 }
 
 func copyDir(ctx context.Context, src, dst vfs.FileRef, p *Progress, progressFn func(Progress)) error {

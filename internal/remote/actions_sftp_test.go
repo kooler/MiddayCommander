@@ -1,7 +1,11 @@
 package remote
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -347,5 +351,128 @@ func TestDeletingRemoteSymlinkKeepsItsTarget(t *testing.T) {
 	}
 	if string(got) != "keep" {
 		t.Errorf("want %q, got %q", "keep", string(got))
+	}
+}
+
+// patterned returns content in which misplaced chunks cannot go unnoticed.
+func patterned(n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = byte(i % 251)
+	}
+	return b
+}
+
+func TestCopyLargeFileFromServer(t *testing.T) {
+	isolate(t)
+	srv := testserver.Start(t)
+	want := patterned(5<<20 + 123)
+	if err := os.WriteFile(srv.Path("big.bin"), want, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, conn := connect(t, srv)
+	src := remoteRef(conn, path.Join(srv.Root, "big.bin"))
+	local := filepath.Join(t.TempDir(), "big.bin")
+
+	for name, tc := range map[string]struct {
+		dst    vfs.FileRef
+		result string
+	}{
+		"to local":       {localRef(local), local},
+		"to same server": {remoteRef(conn, path.Join(srv.Root, "copy.bin")), srv.Path("copy.bin")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var done int64
+			err := actions.CopyAs(context.Background(), src, tc.dst,
+				func(p actions.Progress) { done = p.DoneBytes })
+			if err != nil {
+				t.Fatalf("copy: %v", err)
+			}
+			if done != int64(len(want)) {
+				t.Errorf("want %d bytes reported done, got %d", len(want), done)
+			}
+			got, err := os.ReadFile(tc.result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Error("copied content differs from the source")
+			}
+		})
+	}
+}
+
+func TestCancelledDownloadLeavesNoPartialFile(t *testing.T) {
+	isolate(t)
+	srv := testserver.Start(t)
+	if err := os.WriteFile(srv.Path("big.bin"), make([]byte, 12<<20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, conn := connect(t, srv)
+	dst := t.TempDir()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	err := actions.Copy(ctx,
+		[]vfs.FileRef{remoteRef(conn, path.Join(srv.Root, "big.bin"))}, localRef(dst),
+		func(p actions.Progress) { cancel() })
+	if !errors.Is(err, actions.ErrCancelled) {
+		t.Fatalf("want ErrCancelled, got %v", err)
+	}
+
+	entries, err := os.ReadDir(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		t.Errorf("a cancelled download left %q behind", e.Name())
+	}
+
+	// The connection must survive a cancelled transfer.
+	if _, err := conn.FS().ReadDir(srv.Root); err != nil {
+		t.Errorf("connection unusable after a cancelled download: %v", err)
+	}
+}
+
+// truncatedFS serves files that break off, as a damaged archive does.
+type truncatedFS struct{ vfs.FS }
+
+type truncatedFile struct{ fs.File }
+
+func (f truncatedFS) Open(name string) (fs.File, error) {
+	file, err := f.FS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return truncatedFile{file}, nil
+}
+
+func (f truncatedFile) Read(b []byte) (int, error) {
+	n, err := f.File.Read(b)
+	if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+func TestUploadOfTruncatedSourceFails(t *testing.T) {
+	isolate(t)
+	srv := testserver.Start(t)
+	_, conn := connect(t, srv)
+
+	p := filepath.Join(t.TempDir(), "f.bin")
+	if err := os.WriteFile(p, patterned(100_000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := localRef(p)
+	src.FS = truncatedFS{src.FS}
+
+	err := actions.CopyAs(context.Background(), src, remoteRef(conn, path.Join(srv.Root, "f.bin")), nil)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("want io.ErrUnexpectedEOF, got %v", err)
+	}
+	if entries, _ := os.ReadDir(srv.Root); len(entries) != 0 {
+		t.Errorf("a failed upload left %d entries on the server", len(entries))
 	}
 }
