@@ -26,6 +26,7 @@ type KeyMap struct {
 	Help            key.Binding
 	ThemePicker     key.Binding
 	CmdExec         key.Binding
+	Refresh         key.Binding
 	Terminal        key.Binding
 	ToggleHidden    key.Binding
 	QuickView       key.Binding
@@ -57,6 +58,7 @@ func KeyMapFromConfig(keys config.KeyBindings) KeyMap {
 		Help:            binding(keys.Help, "help"),
 		ThemePicker:     binding(keys.ThemePicker, "themes"),
 		CmdExec:         binding(keys.CmdExec, "run cmd"),
+		Refresh:         binding(keys.Refresh, "refresh"),
 		Terminal:        binding(keys.Terminal, "terminal"),
 		ToggleHidden:    binding(keys.ToggleHidden, "toggle hidden"),
 		QuickView:       binding(keys.QuickView, "quick view"),

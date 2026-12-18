@@ -264,6 +264,19 @@ func (m *Model) LoadDir() tea.Cmd {
 	}
 }
 
+// Reload reads the current directory again, for files changed by other
+// programs, and keeps the cursor on the same entry when it still exists.
+func (m *Model) Reload() tea.Cmd {
+	e := m.CurrentEntry()
+	if e == nil {
+		return m.LoadDir()
+	}
+	name, id := e.Name(), m.id
+	return tea.Sequence(m.LoadDir(), func() tea.Msg {
+		return RestoreCursorMsg{ID: id, Name: name}
+	})
+}
+
 func readDir(filesystem vfs.FS, path string) ([]fs.DirEntry, error) {
 	entries, err := filesystem.ReadDir(path)
 	if err != nil {

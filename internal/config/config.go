@@ -77,6 +77,7 @@ type KeyBindings struct {
 	Help         StringOrList `toml:"help"`
 	ThemePicker  StringOrList `toml:"theme_picker"`
 	CmdExec      StringOrList `toml:"cmd_exec"`
+	Refresh      StringOrList `toml:"refresh"`
 	Terminal     StringOrList `toml:"terminal"`
 	ToggleHidden StringOrList `toml:"toggle_hidden"`
 	QuickView    StringOrList `toml:"quick_view"`
@@ -163,7 +164,8 @@ func DefaultKeyBindings() KeyBindings {
 		Servers:      StringOrList{"shift+f2"},
 		Help:         StringOrList{"f1"},
 		ThemePicker:  StringOrList{"ctrl+t"},
-		CmdExec:      StringOrList{"ctrl+r"},
+		CmdExec:      StringOrList{"ctrl+e"},
+		Refresh:      StringOrList{"ctrl+r"},
 		Terminal:     StringOrList{"ctrl+o"},
 		ToggleHidden: StringOrList{"ctrl+h"},
 		QuickView:    StringOrList{"ctrl+q"},
@@ -248,6 +250,7 @@ func mergeKeys(dst, src *KeyBindings) {
 	mergeKey(&dst.Help, src.Help)
 	mergeKey(&dst.ThemePicker, src.ThemePicker)
 	mergeKey(&dst.CmdExec, src.CmdExec)
+	mergeKey(&dst.Refresh, src.Refresh)
 	mergeKey(&dst.Terminal, src.Terminal)
 	mergeKey(&dst.ToggleHidden, src.ToggleHidden)
 	mergeKey(&dst.QuickView, src.QuickView)
@@ -314,6 +317,7 @@ func normalizeAllKeys(kb *KeyBindings) {
 	normalizeSlice(&kb.Help)
 	normalizeSlice(&kb.ThemePicker)
 	normalizeSlice(&kb.CmdExec)
+	normalizeSlice(&kb.Refresh)
 	normalizeSlice(&kb.Terminal)
 	normalizeSlice(&kb.ToggleHidden)
 	normalizeSlice(&kb.QuickView)

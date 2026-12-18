@@ -146,7 +146,8 @@ Now `mdcd` launches mdc; when you quit, the shell `cd`s into the directory the a
 | `Tab` | Switch active panel |
 | `Ctrl-U` | Swap panels |
 | `Ctrl-G` | Go to path (with directory autocomplete) |
-| `Ctrl-R` | Execute command (with path/command autocomplete; inside overlay, `Ctrl+E` toggles exec-only mode) |
+| `Ctrl-E` | Execute command (with path/command autocomplete; inside overlay, `Ctrl+E` toggles exec-only mode) |
+| `Ctrl-R` | Refresh folder - re-read the active panel to show files changed by other programs |
 | `Ctrl-P` | Fuzzy finder |
 | `Ctrl-B` | Bookmarks |
 | `Ctrl-T` | Theme picker (live preview) |

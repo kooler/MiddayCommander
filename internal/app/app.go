@@ -767,6 +767,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keyMap.CmdExec):
 			return m.startCmdExec()
 
+		case key.Matches(msg, m.keyMap.Refresh):
+			return m, m.activePanel().Reload()
+
 		case key.Matches(msg, m.keyMap.Terminal):
 			// The shell runs here, so it needs a local directory.
 			return m, startTerminalCmd(m.activePanel().LocalPath())

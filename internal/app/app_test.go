@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -308,8 +309,8 @@ func itoa(n int) string {
 	return string(b)
 }
 
-// runAll unwraps tea.Batch so the work it holds runs, feeding every message
-// back into the model.
+// runAll unwraps tea.Batch and tea.Sequence so the work they hold runs,
+// feeding every message back into the model.
 func runAll(t *testing.T, m Model, cmd tea.Cmd) Model {
 	t.Helper()
 	if cmd == nil {
@@ -323,6 +324,14 @@ func runAll(t *testing.T, m Model, cmd tea.Cmd) Model {
 		}
 	case nil:
 	default:
+		// tea.Sequence's message type is unexported, but it is a []tea.Cmd.
+		cmds := reflect.TypeOf([]tea.Cmd(nil))
+		if rv := reflect.ValueOf(msg); rv.Kind() == reflect.Slice && rv.Type().ConvertibleTo(cmds) {
+			for _, sub := range rv.Convert(cmds).Interface().([]tea.Cmd) {
+				m = runAll(t, m, sub)
+			}
+			return m
+		}
 		m, _ = run(t, m, msg)
 	}
 	return m
